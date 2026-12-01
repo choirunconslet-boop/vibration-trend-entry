@@ -34,7 +34,6 @@ LABELS = ("sustained_rise", "step_stable", "spike_recovery",
           "no_change", "insufficient_data")
 
 LOG15 = math.log(1.5)
-LOG115 = math.log(1.15)
 LOG110 = math.log(1.10)
 
 
@@ -50,16 +49,20 @@ def pct(xs, p):
 def floor_split(ts, vs):
     """Split off inactive floor readings. The floor cluster sits far below
     the active readings in log space; try the log-gaps from largest down
-    and take the first that (a) is a real gap, (b) leaves the low group a
-    minority of the readings, and (c) has the low group's median far below
-    the high group's median. A lone high glitch, or a step to a higher
-    plateau, must not be mistaken for the floor."""
+    and take the first that (a) is a real gap, (b) has the low group's
+    median far below the high group's median, and (c) reappears after
+    active readings (a step's low level never comes back once the high
+    level starts). A lone high glitch, or a step to a higher plateau,
+    must not be mistaken for the floor."""
     sv = sorted(vs)
     gaps = []
     for i in range(len(sv) - 1):
         gaps.append((math.log(sv[i + 1] / sv[i]), i))
     gaps.sort(reverse=True)
     n = len(sv)
+    # time-ordered readings, sorted once: the reappearance test below
+    # runs per gap and must not re-sort the whole series each time
+    ordered = sorted((t, v) for t, v in zip(ts, vs))
     for gap, i in gaps:
         if gap <= LOG15:
             break
@@ -76,7 +79,6 @@ def floor_split(ts, vs):
                 # occur after the first high reading (a stray high
                 # reading among floor readings must not hide them).
                 cut = sv[i]
-                ordered = sorted((t, v) for t, v in zip(ts, vs))
                 seen_high = False
                 after = 0
                 for _, v in ordered:
@@ -199,7 +201,7 @@ def onset_last_return(series, b0, peak, t_peak, t_from=None):
     # And a short bump above the threshold (a couple of readings) does
     # not end the baseline either: the level returns to baseline after
     # it. Only a sustained departure -- at least 3 readings spanning at
-    # least 2 days and peaking >0.10 log above the threshold -- makes a
+    # least 2 days and peaking >0.20 log above the threshold -- makes a
     # later dip a trough during the change rather than a return.
     thr = b0 + LOG110
     seg = [(t, v) for t, v in series if t <= t_mid]
@@ -294,7 +296,7 @@ def classify(ts, vs):
     t1 = clean[-1][0]
     total_span = t1 - t0
 
-    # Baseline: 65th percentile of the level over the first quarter of
+    # Baseline: 75th percentile of the level over the first quarter of
     # the span (the upper operating level when the series cycles between
     # levels); if the best two-constant split falls early, use the
     # pre-split stretch instead.
